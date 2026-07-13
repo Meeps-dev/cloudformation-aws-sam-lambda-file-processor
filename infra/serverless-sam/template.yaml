@@ -1,0 +1,294 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Transform: AWS::Serverless-2016-10-31
+
+Description: >
+  Meeps Week 9 Day 61 - S3 event-driven file processing
+  with Lambda, DynamoDB and CloudWatch Logs
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: meeps
+    Description: Project name
+    MinLength: 3
+    MaxLength: 20
+    AllowedPattern: "^[a-z0-9][a-z0-9-]*[a-z0-9]$"
+    ConstraintDescription: Use lowercase letters, numbers, and hyphens only.
+
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - test
+      - prod
+    Description: Deployment environment
+
+  OwnerName:
+    Type: String
+    Default: meepor
+    Description: Resource owner
+
+  DeploymentVersion:
+    Type: String
+    Default: day62-v2-fixed
+    Description: Version marker used to verify Lambda deployments
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures:
+      - x86_64
+    MemorySize: 128
+    Timeout: 15
+    Tracing: Active
+
+Resources:
+  # ---------------------------------------------------------
+  # API Gateway
+  # ---------------------------------------------------------
+  MeepsApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub "${ProjectName}-${EnvironmentName}-api"
+      StageName: !Ref EnvironmentName
+      EndpointConfiguration: REGIONAL
+      TracingEnabled: true
+
+      Tags:
+        project: !Ref ProjectName
+        week: week-9
+        day: day-62
+        environment: !Ref EnvironmentName
+        owner: !Ref OwnerName
+        managed-by: sam
+
+  # ---------------------------------------------------------
+  # SAM-managed S3 upload bucket
+  # ---------------------------------------------------------
+  UploadBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectName}-${EnvironmentName}-uploads-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: day
+          Value: day-62
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+        - Key: managed-by
+          Value: sam
+
+  # ---------------------------------------------------------
+  # DynamoDB metadata table
+  # ---------------------------------------------------------
+  MetadataTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub
+        - "${Project}-${Environment}-metadata-${AccountId}"
+        - Project: !Ref ProjectName
+          Environment: !Ref EnvironmentName
+          AccountId: !Ref AWS::AccountId
+
+      BillingMode: PAY_PER_REQUEST
+
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+      SSESpecification:
+        SSEEnabled: true
+
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: day
+          Value: day-62
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+        - Key: managed-by
+          Value: sam
+
+  # ---------------------------------------------------------
+  # Lambda function
+  # ---------------------------------------------------------
+  FileProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-${EnvironmentName}-file-processor"
+
+      Description: >
+        Processes API requests and S3 object-created events.
+
+      CodeUri: ../../../apps/lambda-file-processor/
+
+      Handler: src.app.lambda_handler
+
+      Environment:
+        Variables:
+          PROJECT_NAME: !Ref ProjectName
+          ENVIRONMENT: !Ref EnvironmentName
+          TABLE_NAME: !Ref MetadataTable
+
+          # This value matches UploadBucket.BucketName.
+          # It avoids an unnecessary circular dependency.
+          UPLOAD_BUCKET_NAME: !Sub "${ProjectName}-${EnvironmentName}-uploads-${AWS::AccountId}-${AWS::Region}"
+          DEPLOYMENT_VERSION: !Ref DeploymentVersion
+          METADATA_TTL_DAYS: "30"
+
+          LOG_LEVEL: INFO
+
+      Policies:
+        - AWSLambdaBasicExecutionRole
+
+        # Least-privilege DynamoDB access.
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: ReadAndWriteMetadataItems
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+              Resource: !GetAtt MetadataTable.Arn
+
+        # Lambda may read only objects inside uploads/.
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: ReadUploadedS3Objects
+              Effect: Allow
+              Action:
+                - s3:GetObject
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${ProjectName}-${EnvironmentName}-uploads-${AWS::AccountId}-${AWS::Region}/uploads/*"
+
+      Events:
+        HealthEndpoint:
+          Type: Api
+          Properties:
+            RestApiId: !Ref MeepsApi
+            Path: /health
+            Method: GET
+
+        CreateMetadataEndpoint:
+          Type: Api
+          Properties:
+            RestApiId: !Ref MeepsApi
+            Path: /metadata
+            Method: POST
+
+        GetMetadataEndpoint:
+          Type: Api
+          Properties:
+            RestApiId: !Ref MeepsApi
+            Path: /metadata
+            Method: GET
+
+        S3ObjectCreated:
+          Type: S3
+          Properties:
+            Bucket: !Ref UploadBucket
+            Events:
+              - s3:ObjectCreated:*
+
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: uploads/
+
+        DeploymentEndpoint:
+          Type: Api
+          Properties:
+            RestApiId: !Ref MeepsApi
+            Path: /deployment
+            Method: GET
+
+      Tags:
+        project: !Ref ProjectName
+        week: week-9
+        day: day-62
+        environment: !Ref EnvironmentName
+        owner: !Ref OwnerName
+        managed-by: sam
+
+Outputs:
+  ApiBaseUrl:
+    Description: API Gateway base URL
+    Value: !Sub "https://${MeepsApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${EnvironmentName}"
+
+  HealthEndpoint:
+    Description: Health-check endpoint
+    Value: !Sub "https://${MeepsApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${EnvironmentName}/health"
+
+  MetadataEndpoint:
+    Description: Metadata endpoint
+    Value: !Sub "https://${MeepsApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${EnvironmentName}/metadata"
+
+  DeploymentEndpoint:
+    Description: Deployment information endpoint
+    Value: !Sub "https://${MeepsApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${EnvironmentName}/deployment"
+
+  UploadBucketName:
+    Description: S3 bucket that triggers Lambda
+    Value: !Ref UploadBucket
+
+  UploadBucketArn:
+    Description: Upload bucket ARN
+    Value: !GetAtt UploadBucket.Arn
+
+  LambdaFunctionName:
+    Description: Lambda function name
+    Value: !Ref FileProcessorFunction
+
+  LambdaFunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt FileProcessorFunction.Arn
+
+  DynamoDBTableName:
+    Description: DynamoDB metadata table name
+    Value: !Ref MetadataTable
+
+  DynamoDBTableArn:
+    Description: DynamoDB metadata table ARN
+    Value: !GetAtt MetadataTable.Arn
+
+  DynamoDBTTLAttribute:
+    Description: DynamoDB attribute used for item expiration
+    Value: "expiresAt"
+
+  DeploymentVersion:
+    Description: Current application deployment version
+    Value: !Ref DeploymentVersion

@@ -1,0 +1,223 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Transform: AWS::Serverless-2016-10-31
+
+Description: Meeps Week 9 - Serverless nested stack
+
+Parameters:
+  ProjectName:
+    Type: String
+
+  EnvironmentName:
+    Type: String
+
+  OwnerName:
+    Type: String
+
+  FunctionName:
+    Type: String
+
+  LambdaExecutionRoleArn:
+    Type: String
+
+  UploadBucketName:
+    Type: String
+
+  MetadataTableName:
+    Type: String
+
+  ProcessingQueueUrl:
+    Type: String
+
+  ProcessingQueueArn:
+    Type: String
+
+  NotificationTopicArn:
+    Type: String
+
+  ScheduleExpression:
+    Type: String
+
+  ScheduleState:
+    Type: String
+    AllowedValues:
+      - ENABLED
+      - DISABLED
+
+  DeploymentVersion:
+    Type: String
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures:
+      - x86_64
+    MemorySize: 128
+    Timeout: 15
+
+Resources:
+  MeepsApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub "${ProjectName}-${EnvironmentName}-api"
+      StageName: !Ref EnvironmentName
+      EndpointConfiguration: REGIONAL
+
+      Tags:
+        project: !Ref ProjectName
+        week: week-9
+        day: day-63
+        environment: !Ref EnvironmentName
+        owner: !Ref OwnerName
+        managed-by: nested-sam
+
+  FileProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Ref FunctionName
+
+      Description: >
+        Processes API, S3 EventBridge, SQS and scheduled events.
+
+      CodeUri: ../../../apps/lambda-file-processor/
+
+      Handler: src.app.lambda_handler
+
+      Role: !Ref LambdaExecutionRoleArn
+
+      Environment:
+        Variables:
+          PROJECT_NAME: !Ref ProjectName
+          ENVIRONMENT: !Ref EnvironmentName
+          TABLE_NAME: !Ref MetadataTableName
+          UPLOAD_BUCKET_NAME: !Ref UploadBucketName
+          PROCESSING_QUEUE_URL: !Ref ProcessingQueueUrl
+          NOTIFICATION_TOPIC_ARN: !Ref NotificationTopicArn
+          DEPLOYMENT_VERSION: !Ref DeploymentVersion
+          METADATA_TTL_DAYS: "30"
+
+      Events:
+        HealthEndpoint:
+          Type: Api
+          Properties:
+            RestApiId: !Ref MeepsApi
+            Path: /health
+            Method: GET
+
+        CreateMetadataEndpoint:
+          Type: Api
+          Properties:
+            RestApiId: !Ref MeepsApi
+            Path: /metadata
+            Method: POST
+
+        GetMetadataEndpoint:
+          Type: Api
+          Properties:
+            RestApiId: !Ref MeepsApi
+            Path: /metadata
+            Method: GET
+
+        CreateJobEndpoint:
+          Type: Api
+          Properties:
+            RestApiId: !Ref MeepsApi
+            Path: /jobs
+            Method: POST
+
+        DeploymentEndpoint:
+          Type: Api
+          Properties:
+            RestApiId: !Ref MeepsApi
+            Path: /deployment
+            Method: GET
+
+        ProcessingQueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !Ref ProcessingQueueArn
+            BatchSize: 1
+            Enabled: true
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+        S3ObjectCreatedEvent:
+          Type: EventBridgeRule
+          Properties:
+            RuleName: !Sub "${ProjectName}-${EnvironmentName}-s3-object-created"
+            State: ENABLED
+
+            Pattern:
+              source:
+                - aws.s3
+
+              detail-type:
+                - Object Created
+
+              detail:
+                bucket:
+                  name:
+                    - !Ref UploadBucketName
+
+                object:
+                  key:
+                    - prefix: uploads/
+
+        ScheduledProcessing:
+          Type: ScheduleV2
+          Properties:
+            Name: !Sub "${ProjectName}-${EnvironmentName}-scheduled-processing"
+
+            Description: Periodically queues a background processing job
+
+            ScheduleExpression: !Ref ScheduleExpression
+
+            State: !Ref ScheduleState
+
+            FlexibleTimeWindow:
+              Mode: "OFF"
+
+            Input: >
+              {"source":"meeps.scheduler","detail-type":"ScheduledProcessing","detail":{"action":"enqueue-scheduled-job"}}
+
+      Tags:
+        project: !Ref ProjectName
+        week: week-9
+        day: day-63
+        environment: !Ref EnvironmentName
+        owner: !Ref OwnerName
+        managed-by: nested-sam
+
+  FileProcessorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${FunctionName}"
+      RetentionInDays: 7
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: day
+          Value: day-63
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+
+Outputs:
+  ApiBaseUrl:
+    Value: !Sub "https://${MeepsApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${EnvironmentName}"
+
+  FunctionName:
+    Value: !Ref FileProcessorFunction
+
+  FunctionArn:
+    Value: !GetAtt FileProcessorFunction.Arn
+
+  EventBridgeRuleName:
+    Value: !Sub "${ProjectName}-${EnvironmentName}-s3-object-created"
+
+  EventBridgeScheduleName:
+    Value: !Sub "${ProjectName}-${EnvironmentName}-scheduled-processing"

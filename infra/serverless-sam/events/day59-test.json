@@ -1,0 +1,9 @@
+{
+  "source": "meeps.manual-test",
+  "detail-type": "Day59LambdaTest",
+  "detail": {
+    "fileName": "sample-document.txt",
+    "action": "manual-invocation",
+    "uploadedBy": "day59-test"
+  }
+}

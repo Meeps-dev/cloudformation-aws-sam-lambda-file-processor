@@ -1,0 +1,129 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: Meeps Week 9 - IAM nested stack
+
+Parameters:
+  ProjectName:
+    Type: String
+
+  EnvironmentName:
+    Type: String
+
+  OwnerName:
+    Type: String
+
+  FunctionName:
+    Type: String
+
+  UploadBucketArn:
+    Type: String
+
+  MetadataTableArn:
+    Type: String
+
+  ProcessingQueueArn:
+    Type: String
+
+  NotificationTopicArn:
+    Type: String
+
+Resources:
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Least-privilege execution role for the nested file processor
+
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: LambdaAssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+            Action:
+              - sts:AssumeRole
+
+      Policies:
+        - PolicyName: CloudWatchLogsAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CreateLambdaLogGroup
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                Resource: "*"
+
+              - Sid: WriteLambdaLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${FunctionName}:*"
+
+        - PolicyName: ReadUploadedObjects
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadObjectsFromUploadPrefix
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                Resource: !Sub "${UploadBucketArn}/uploads/*"
+
+        - PolicyName: MetadataTableAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadWriteMetadata
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                Resource: !Ref MetadataTableArn
+
+        - PolicyName: ProcessingQueueAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ProduceAndConsumeMessages
+                Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                Resource: !Ref ProcessingQueueArn
+
+        - PolicyName: NotificationTopicAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: PublishNotifications
+                Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref NotificationTopicArn
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: day
+          Value: day-63
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+        - Key: managed-by
+          Value: nested-sam
+
+Outputs:
+  LambdaExecutionRoleArn:
+    Value: !GetAtt LambdaExecutionRole.Arn
+
+  LambdaExecutionRoleName:
+    Value: !Ref LambdaExecutionRole

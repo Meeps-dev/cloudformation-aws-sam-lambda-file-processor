@@ -1,0 +1,101 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: Meeps Week 9 - Storage nested stack
+
+Parameters:
+  ProjectName:
+    Type: String
+
+  EnvironmentName:
+    Type: String
+
+  OwnerName:
+    Type: String
+
+Resources:
+  UploadBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectName}-${EnvironmentName}-uploads-${AWS::AccountId}-${AWS::Region}"
+
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+      NotificationConfiguration:
+        EventBridgeConfiguration:
+          EventBridgeEnabled: true
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: day
+          Value: day-63
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+        - Key: managed-by
+          Value: nested-sam
+
+  MetadataTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${ProjectName}-${EnvironmentName}-metadata-${AWS::AccountId}"
+
+      BillingMode: PAY_PER_REQUEST
+
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+      SSESpecification:
+        SSEEnabled: true
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: day
+          Value: day-63
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+        - Key: managed-by
+          Value: nested-sam
+
+Outputs:
+  UploadBucketName:
+    Value: !Ref UploadBucket
+
+  UploadBucketArn:
+    Value: !GetAtt UploadBucket.Arn
+
+  MetadataTableName:
+    Value: !Ref MetadataTable
+
+  MetadataTableArn:
+    Value: !GetAtt MetadataTable.Arn

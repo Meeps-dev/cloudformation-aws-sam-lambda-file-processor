@@ -1,0 +1,13 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "meeps-week9-nested-serverless"
+resolve_s3 = true
+s3_prefix = "meeps-week9-nested-serverless"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM CAPABILITY_AUTO_EXPAND"
+parameter_overrides = "ProjectName=\"meeps-nested\" EnvironmentName=\"dev\" OwnerName=\"meeps\" NotificationEmail=\"meepsdev@gmail.com\" ScheduleExpression=\"rate(5 minutes)\" ScheduleState=\"DISABLED\" DeploymentVersion=\"day63-nested-v1\""
+image_repositories = []
+
+[default.global.parameters]
+region = "eu-west-2"

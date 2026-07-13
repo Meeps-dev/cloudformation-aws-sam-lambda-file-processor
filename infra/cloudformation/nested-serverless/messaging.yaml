@@ -1,0 +1,116 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: Meeps Week 9 - Messaging nested stack
+
+Parameters:
+  ProjectName:
+    Type: String
+
+  EnvironmentName:
+    Type: String
+
+  OwnerName:
+    Type: String
+
+  NotificationEmail:
+    Type: String
+    Default: ""
+
+Conditions:
+  HasNotificationEmail: !Not
+    - !Equals
+      - !Ref NotificationEmail
+      - ""
+
+Resources:
+  ProcessingDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${ProjectName}-${EnvironmentName}-processing-dlq"
+
+      MessageRetentionPeriod: 1209600
+
+      SqsManagedSseEnabled: true
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: day
+          Value: day-63
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+
+  ProcessingQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${ProjectName}-${EnvironmentName}-processing-queue"
+
+      VisibilityTimeout: 90
+
+      MessageRetentionPeriod: 345600
+
+      SqsManagedSseEnabled: true
+
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ProcessingDeadLetterQueue.Arn
+        maxReceiveCount: 3
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: day
+          Value: day-63
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+
+  NotificationTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${ProjectName}-${EnvironmentName}-notifications"
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: day
+          Value: day-63
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+
+  EmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasNotificationEmail
+    Properties:
+      TopicArn: !Ref NotificationTopic
+      Protocol: email
+      Endpoint: !Ref NotificationEmail
+
+Outputs:
+  ProcessingQueueUrl:
+    Value: !Ref ProcessingQueue
+
+  ProcessingQueueArn:
+    Value: !GetAtt ProcessingQueue.Arn
+
+  ProcessingDeadLetterQueueUrl:
+    Value: !Ref ProcessingDeadLetterQueue
+
+  ProcessingDeadLetterQueueArn:
+    Value: !GetAtt ProcessingDeadLetterQueue.Arn
+
+  NotificationTopicArn:
+    Value: !Ref NotificationTopic
+
+  NotificationTopicName:
+    Value: !GetAtt NotificationTopic.TopicName

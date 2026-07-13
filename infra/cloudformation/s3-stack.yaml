@@ -1,0 +1,48 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: Meeps Week 9 - First CloudFormation S3 Stack
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: meeps
+    Description: Project name used for tagging
+
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - test
+      - prod
+    Description: Environment name
+
+  OwnerName:
+    Type: String
+    Default: Meepor
+    Description: Owner of the resource
+
+Resources:
+  MeepsWeek9Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+        - Key: managed-by
+          Value: cloudformation
+
+Outputs:
+  BucketName:
+    Description: Name of the S3 bucket created by CloudFormation
+    Value: !Ref MeepsWeek9Bucket
+
+  BucketArn:
+    Description: ARN of the S3 bucket created by CloudFormation
+    Value: !GetAtt MeepsWeek9Bucket.Arn

@@ -1,0 +1,212 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: Meeps Week 9 Day 58 - Least-privilege Lambda IAM role and supporting resources
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: meeps
+    Description: Project name used for tags and resource naming
+
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - test
+      - prod
+    Description: Deployment environment
+
+  OwnerName:
+    Type: String
+    Default: Meepor
+    Description: Resource owner
+
+Resources:
+  # Keep this logical ID unchanged from Day 57.
+  MeepsWeek9Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+        - Key: managed-by
+          Value: cloudformation
+
+  MeepsWeek9Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+      SSESpecification:
+        SSEEnabled: true
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+        - Key: managed-by
+          Value: cloudformation
+
+  LambdaLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${ProjectName}-${EnvironmentName}-file-processor"
+      RetentionInDays: 7
+
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+        - Key: managed-by
+          Value: cloudformation
+
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Least-privilege execution role for the Week 9 Lambda function
+
+      # Trust policy: only Lambda can assume this role.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowLambdaToAssumeRole
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref LambdaLogsManagedPolicy
+        - !Ref LambdaS3ReadManagedPolicy
+        - !Ref LambdaDynamoDBManagedPolicy
+
+      Tags:
+        - Key: Name
+          Value: !Join
+            - "-"
+            - - !Ref ProjectName
+              - !Ref EnvironmentName
+              - lambda-execution-role
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: week
+          Value: week-9
+        - Key: environment
+          Value: !Ref EnvironmentName
+        - Key: owner
+          Value: !Ref OwnerName
+        - Key: managed-by
+          Value: cloudformation
+
+  LambdaLogsManagedPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Allows Lambda to write only to the dedicated log group
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: WriteLambdaLogs
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: !GetAtt LambdaLogGroup.Arn
+
+  LambdaS3ReadManagedPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Allows Lambda to read objects only from the Meeps S3 bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadObjectsFromMeepsBucket
+            Effect: Allow
+            Action:
+              - s3:GetObject
+            Resource: !Sub "${MeepsWeek9Bucket.Arn}/*"
+
+  LambdaDynamoDBManagedPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Allows Lambda to read and write items only in the Meeps DynamoDB table
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadAndWriteMetadataItems
+            Effect: Allow
+            Action:
+              - dynamodb:GetItem
+              - dynamodb:PutItem
+            Resource: !GetAtt MeepsWeek9Table.Arn
+
+Outputs:
+  BucketName:
+    Description: Name of the S3 bucket
+    Value: !Ref MeepsWeek9Bucket
+
+  BucketArn:
+    Description: ARN of the S3 bucket
+    Value: !GetAtt MeepsWeek9Bucket.Arn
+
+  DynamoDBTableName:
+    Description: Name of the DynamoDB table
+    Value: !Ref MeepsWeek9Table
+
+  DynamoDBTableArn:
+    Description: ARN of the DynamoDB table
+    Value: !GetAtt MeepsWeek9Table.Arn
+
+  LambdaExecutionRoleName:
+    Description: Name of the Lambda execution role
+    Value: !Ref LambdaExecutionRole
+
+  LambdaExecutionRoleArn:
+    Description: ARN of the Lambda execution role
+    Value: !GetAtt LambdaExecutionRole.Arn
+
+  LambdaLogGroupName:
+    Description: CloudWatch log group reserved for the Lambda function
+    Value: !Ref LambdaLogGroup
+
+  ExpectedLambdaFunctionName:
+    Description: Lambda function name to use on Day 59
+    Value: !Sub "${ProjectName}-${EnvironmentName}-file-processor"

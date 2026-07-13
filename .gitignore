@@ -1,0 +1,6 @@
+.aws-sam/
+packaged-*.yaml
+response.json
+pycache/
+*.py[cod]
+.DS_Store

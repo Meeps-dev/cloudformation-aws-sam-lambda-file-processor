@@ -1,0 +1,151 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Transform: AWS::Serverless-2016-10-31
+
+Description: >
+  Meeps Week 9 nested serverless file-processing platform
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: meeps-nested
+    AllowedPattern: "^[a-z0-9][a-z0-9-]*[a-z0-9]$"
+
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - test
+      - prod
+
+  OwnerName:
+    Type: String
+    Default: meeps
+
+  NotificationEmail:
+    Type: String
+    Default: ""
+
+  ScheduleExpression:
+    Type: String
+    Default: "rate(5 minutes)"
+
+  ScheduleState:
+    Type: String
+    Default: ENABLED
+    AllowedValues:
+      - ENABLED
+      - DISABLED
+
+  DeploymentVersion:
+    Type: String
+    Default: day63-nested-v1
+
+Resources:
+  StorageApplication:
+    Type: AWS::Serverless::Application
+    Properties:
+      Location: storage.yaml
+
+      Parameters:
+        ProjectName: !Ref ProjectName
+        EnvironmentName: !Ref EnvironmentName
+        OwnerName: !Ref OwnerName
+
+  MessagingApplication:
+    Type: AWS::Serverless::Application
+    Properties:
+      Location: messaging.yaml
+
+      Parameters:
+        ProjectName: !Ref ProjectName
+        EnvironmentName: !Ref EnvironmentName
+        OwnerName: !Ref OwnerName
+        NotificationEmail: !Ref NotificationEmail
+
+  IAMApplication:
+    Type: AWS::Serverless::Application
+    Properties:
+      Location: iam.yaml
+
+      Parameters:
+        ProjectName: !Ref ProjectName
+        EnvironmentName: !Ref EnvironmentName
+        OwnerName: !Ref OwnerName
+
+        FunctionName: !Sub "${ProjectName}-${EnvironmentName}-file-processor"
+
+        UploadBucketArn: !GetAtt StorageApplication.Outputs.UploadBucketArn
+
+        MetadataTableArn: !GetAtt StorageApplication.Outputs.MetadataTableArn
+
+        ProcessingQueueArn: !GetAtt MessagingApplication.Outputs.ProcessingQueueArn
+
+        NotificationTopicArn: !GetAtt MessagingApplication.Outputs.NotificationTopicArn
+
+  ServerlessApplication:
+    Type: AWS::Serverless::Application
+    Properties:
+      Location: serverless.yaml
+      Parameters:
+        ProjectName: !Ref ProjectName
+        EnvironmentName: !Ref EnvironmentName
+        OwnerName: !Ref OwnerName
+
+        FunctionName: !Sub "${ProjectName}-${EnvironmentName}-file-processor"
+
+        LambdaExecutionRoleArn: !GetAtt IAMApplication.Outputs.LambdaExecutionRoleArn
+
+        UploadBucketName: !GetAtt StorageApplication.Outputs.UploadBucketName
+
+        MetadataTableName: !GetAtt StorageApplication.Outputs.MetadataTableName
+
+        ProcessingQueueUrl: !GetAtt MessagingApplication.Outputs.ProcessingQueueUrl
+
+        ProcessingQueueArn: !GetAtt MessagingApplication.Outputs.ProcessingQueueArn
+
+        NotificationTopicArn: !GetAtt MessagingApplication.Outputs.NotificationTopicArn
+
+        ScheduleExpression: !Ref ScheduleExpression
+
+        ScheduleState: !Ref ScheduleState
+
+        DeploymentVersion: !Ref DeploymentVersion
+
+Outputs:
+  ApiBaseUrl:
+    Description: API Gateway base URL
+    Value: !GetAtt ServerlessApplication.Outputs.ApiBaseUrl
+
+  UploadBucketName:
+    Description: S3 upload bucket
+    Value: !GetAtt StorageApplication.Outputs.UploadBucketName
+
+  MetadataTableName:
+    Description: DynamoDB metadata table
+    Value: !GetAtt StorageApplication.Outputs.MetadataTableName
+
+  ProcessingQueueUrl:
+    Description: SQS processing queue URL
+    Value: !GetAtt MessagingApplication.Outputs.ProcessingQueueUrl
+
+  ProcessingDeadLetterQueueUrl:
+    Description: SQS dead-letter queue URL
+    Value: !GetAtt MessagingApplication.Outputs.ProcessingDeadLetterQueueUrl
+
+  NotificationTopicArn:
+    Description: SNS notification topic ARN
+    Value: !GetAtt MessagingApplication.Outputs.NotificationTopicArn
+
+  LambdaFunctionName:
+    Description: File processor Lambda name
+    Value: !GetAtt ServerlessApplication.Outputs.FunctionName
+
+  EventBridgeRuleName:
+    Description: S3 EventBridge rule
+    Value: !GetAtt ServerlessApplication.Outputs.EventBridgeRuleName
+
+  EventBridgeScheduleName:
+    Description: EventBridge Scheduler schedule
+    Value: !GetAtt ServerlessApplication.Outputs.EventBridgeScheduleName
